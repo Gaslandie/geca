@@ -13,13 +13,33 @@ for (const width of [320, 768, 1440]) {
     await expect(ticker.locator("ul").first().locator("li")).toHaveText(homeContent.partners.items.map(partner => partner.name));
     await expect(ticker.locator("img")).toHaveCount(0);
     await expect(page.locator(".partners .partner-logo")).toHaveCount(12);
-    await expect(ticker.locator(".partner-ticker-track")).toHaveCSS("animation-duration", "180s");
-    await expect(ticker.getByRole("button")).toHaveCount(1);
-    await ticker.getByRole("button").focus();
+    const track = ticker.locator(".partner-ticker-track");
+    const pause = ticker.getByRole("button");
+    await expect(track).toHaveCSS("animation-duration", "180s");
+    await expect(pause).toHaveCount(1);
     await page.mouse.move(0, 0);
-    await expect(ticker.locator(".partner-ticker-track")).toHaveCSS("animation-play-state", "paused");
+    await expect(ticker).toBeInViewport();
+    await expect(track).toHaveCSS("animation-play-state", "running");
+    await pause.focus();
+    await expect(pause).toBeFocused();
+    await expect(track).toHaveCSS("animation-play-state", "paused");
     await page.keyboard.press("Tab");
-    await expect(ticker.locator(".partner-ticker-track")).toHaveCSS("animation-play-state", "running");
+    await expect(pause).not.toBeFocused();
+
+    // Tab peut faire défiler la page. Vérifier la reprise dans la zone visible.
+    await ticker.scrollIntoViewIfNeeded();
+    await expect(ticker).toBeInViewport();
+    await expect(track).toHaveCSS("animation-play-state", "running");
+
+    // Un bandeau sorti de l’écran doit s’arrêter même sans pause manuelle.
+    await page.locator(".site-footer").scrollIntoViewIfNeeded();
+    await expect(ticker).not.toBeInViewport();
+    await expect(ticker).toHaveAttribute("data-paused", "true");
+    await expect(track).toHaveCSS("animation-play-state", "paused");
+    await ticker.scrollIntoViewIfNeeded();
+    await expect(ticker).toBeInViewport();
+    await expect(ticker).toHaveAttribute("data-paused", "false");
+    await expect(track).toHaveCSS("animation-play-state", "running");
     await page.emulateMedia({ reducedMotion: "reduce" });
     await expect(ticker).toHaveAttribute("data-enabled", "false");
     await expect(ticker.getByRole("button")).toHaveCount(0);
