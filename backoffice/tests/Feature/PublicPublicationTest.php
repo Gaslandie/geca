@@ -7,6 +7,7 @@ use App\Models\MediaAsset;
 use App\Models\User;
 use App\Services\PublicPublication;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -20,6 +21,33 @@ class PublicPublicationTest extends TestCase
         parent::setUp();
         Storage::fake('local');
         Storage::fake('media');
+    }
+
+    public function test_signal_and_limited_recovery_without_resending_building_content(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake(['api.github.com/*' => Http::sequence()
+            ->push([], 503)
+            ->push(['workflow_run_id' => 123])]);
+        Storage::disk('local')->put('github-dispatch.token', 'fake');
+        $this->admin();
+        $this->entry();
+        Http::assertNothingSent();
+        $this->submit()->assertRedirect();
+        $service = app(PublicPublication::class);
+        $initial = $service->state()['current'];
+        $this->assertSame('queued', $initial['status']);
+        $this->assertSame('inspect', $service->signalGithub());
+        Http::assertSentCount(1);
+        $this->travel(16)->minutes();
+        $this->artisan('geca:recover-publication')->assertExitCode(0);
+        $this->assertSame(123, $service->state()['current']['run_id']);
+        $this->assertSame($initial['hash'], $service->state()['current']['hash']);
+        Http::assertSent(fn ($request) => $request->data() === ['ref' => 'main', 'inputs' => ['mode' => 'content']]);
+        $this->assertSame($initial['id'], $service->worker('fetch')['id']);
+        $this->travel(51)->minutes();
+        $this->artisan('geca:recover-publication')->assertExitCode(1);
+        Http::assertSentCount(2);
     }
 
     private function admin(): User

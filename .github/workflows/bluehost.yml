@@ -4,8 +4,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  schedule:
-    - cron: "7,17,27,37,47,57 * * * *"
+    inputs:
+      mode:
+        description: Traitement des contenus validés
+        type: choice
+        options: [content]
+        default: content
 
 permissions:
   contents: read
@@ -17,14 +21,15 @@ concurrency:
 jobs:
   publish:
     # Activation seulement après installation et vérification de la connexion.
-    if: vars.BLUEHOST_DEPLOY_ENABLED == 'true' && (github.event_name != 'schedule' || vars.GECA_CONTENT_PUBLICATION_ENABLED == 'true')
+    if: github.ref == 'refs/heads/main' && vars.BLUEHOST_DEPLOY_ENABLED == 'true' && vars.GECA_CONTENT_PUBLICATION_ENABLED == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'content'))
+    timeout-minutes: 45
     runs-on: ubuntu-latest
     environment: bluehost-production
     env:
       GECA_PUBLICATION_INPUT: ${{ vars.GECA_CONTENT_PUBLICATION_ENABLED == 'true' && 'release/publication-input.json' || '' }}
     steps:
       - name: Lire le projet
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Lire la publication autorisée du back-office
@@ -36,35 +41,44 @@ jobs:
           BLUEHOST_KNOWN_HOSTS: ${{ secrets.BLUEHOST_KNOWN_HOSTS }}
           BLUEHOST_SSH_HOST: ${{ vars.BLUEHOST_SSH_HOST }}
           BLUEHOST_SSH_PORT: ${{ vars.BLUEHOST_SSH_PORT }}
+      - name: Contrôler la décision de publication
+        env:
+          BUILD: ${{ steps.content.outputs.build }}
+        run: |
+          case "$BUILD" in
+            true) echo "Construction requise" >> "$GITHUB_STEP_SUMMARY" ;;
+            false) echo "Aucune demande en attente" >> "$GITHUB_STEP_SUMMARY" ;;
+            *) exit 1 ;;
+          esac
       - name: Installer Node.js
-        if: github.event_name != 'schedule' || steps.content.outputs.build == 'true'
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: steps.content.outputs.build == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
       - name: Installer les dépendances verrouillées
-        if: github.event_name != 'schedule' || steps.content.outputs.build == 'true'
+        if: steps.content.outputs.build == 'true'
         run: npm ci
       - name: Vérifier le code
-        if: github.event_name != 'schedule' || steps.content.outputs.build == 'true'
+        if: steps.content.outputs.build == 'true'
         run: npm run lint
       - name: Construire la vitrine à la racine du domaine
-        if: github.event_name != 'schedule' || steps.content.outputs.build == 'true'
+        if: steps.content.outputs.build == 'true'
         run: npm run build:public
       - name: Vérifier les types
-        if: github.event_name != 'schedule' || steps.content.outputs.build == 'true'
+        if: steps.content.outputs.build == 'true'
         run: npm run typecheck
       - name: Installer le navigateur de vérification
-        if: github.event_name != 'schedule' || steps.content.outputs.build == 'true'
+        if: steps.content.outputs.build == 'true'
         run: npx playwright install --with-deps chromium
       - name: Vérifier les pages et les refus d’accès
-        if: github.event_name != 'schedule' || steps.content.outputs.build == 'true'
+        if: steps.content.outputs.build == 'true'
         run: npm run test:public
       - name: Préparer l’archive publique vérifiée
-        if: github.event_name != 'schedule' || steps.content.outputs.build == 'true'
+        if: steps.content.outputs.build == 'true'
         run: npm run package:public
       - name: Revérifier les droits avant livraison
-        if: vars.GECA_CONTENT_PUBLICATION_ENABLED == 'true' && (github.event_name != 'schedule' || steps.content.outputs.build == 'true')
+        if: vars.GECA_CONTENT_PUBLICATION_ENABLED == 'true' && (steps.content.outputs.build == 'true')
         run: python3 deploy/publication-transport.py authorize
         env:
           BLUEHOST_BACKOFFICE_SSH_KEY: ${{ secrets.BLUEHOST_BACKOFFICE_SSH_KEY }}
@@ -72,7 +86,7 @@ jobs:
           BLUEHOST_SSH_HOST: ${{ vars.BLUEHOST_SSH_HOST }}
           BLUEHOST_SSH_PORT: ${{ vars.BLUEHOST_SSH_PORT }}
       - name: Publier par la connexion limitée à la vitrine
-        if: github.event_name != 'schedule' || steps.content.outputs.build == 'true'
+        if: steps.content.outputs.build == 'true'
         run: python3 deploy/send-public.py
         env:
           BLUEHOST_SSH_KEY: ${{ secrets.BLUEHOST_SSH_KEY }}
@@ -80,7 +94,7 @@ jobs:
           BLUEHOST_SSH_HOST: ${{ vars.BLUEHOST_SSH_HOST }}
           BLUEHOST_SSH_PORT: ${{ vars.BLUEHOST_SSH_PORT }}
       - name: Confirmer la version visible en HTTPS
-        if: vars.GECA_CONTENT_PUBLICATION_ENABLED == 'true' && (github.event_name != 'schedule' || steps.content.outputs.build == 'true')
+        if: vars.GECA_CONTENT_PUBLICATION_ENABLED == 'true' && (steps.content.outputs.build == 'true')
         run: |
           python3 deploy/publication-transport.py complete
           python3 deploy/publication-transport.py reference

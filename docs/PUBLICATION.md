@@ -11,11 +11,24 @@ Préparé le 20 octobre 2026. Liaison testée localement ; activation de product
 
 Enregistrer garde un brouillon. La publication porte sur l’ensemble des changements préparés, pas seulement la dernière fiche. Une modification faite après la confirmation attend la publication suivante. Les rapports PDF, comptes, abonnés, notes d’origine et historiques ne sont jamais exportés.
 
-Le traitement automatique recherche une demande toutes les dix minutes. GitHub peut retarder son exécution ; le délai n’est pas garanti. Une publication en cours bloque une seconde demande. En cas d’échec, consulter le site et les journaux GitHub avant de réessayer : une livraison peut avoir réussi sans que sa confirmation ait abouti.
+Après confirmation, le serveur enregistre la copie puis demande une exécution GitHub. En cas de problème, la commande de rattrapage peut reprendre une demande encore en attente. Le délai dépend de GitHub et de Bluehost. Une publication en cours bloque une seconde demande. En cas d’échec, consulter le site et les journaux GitHub avant de réessayer : une livraison peut avoir réussi sans que sa confirmation ait abouti.
 
 L’anglais n’est pas traduit automatiquement. Pour une nouvelle fiche sans anglais, les textes français sont repris. Les traductions existantes non modifiées sont conservées.
 
-## Activation de production
+## Mise en service du déclenchement à la demande — 22 décembre 2026
+
+Le workflow ne dépend plus du calendrier GitHub. Un dispatch en mode `content` ne construit rien sans demande active. Un push sur main reconstruit la vitrine. Les deux exigent BLUEHOST_DEPLOY_ENABLED et GECA_CONTENT_PUBLICATION_ENABLED à true. Une fusion peut donc déployer du code. Vérifier les deux workflows et leur état avant la bascule.
+
+1. Tester sur stockage jetable, API simulée. Prévoir une fenêtre sans demande active, vérifier le site, les sauvegardes et les droits de l’environnement bluehost-production (main uniquement).
+2. Préparer un jeton à permissions fines limité à Gaslandie/geca, Actions écriture (droit sur les workflows du dépôt). Le placer hors web et hors Git dans le disque local Laravel, fichier `github-dispatch.token` à la racine de ce disque, mode 0600. Vérifier la persistance, exclure le jeton des archives publiques et prévoir sa rotation avant expiration. Aucun jeton dans le navigateur ou la commande cron.
+3. Après livraison coordonnée du code Laravel et du nouveau YAML sur main, vérifier que le workflow est actif. Si désactivé pour inactivité, le réactiver explicitement après contrôle de la file. Vérifier la découverte de la commande Artisan.
+4. Installer sur Bluehost un cron avec les chemins PHP et artisan vérifiés, par exemple `*/15 * * * * /chemin/php /chemin/artisan geca:recover-publication`. Surveiller les sorties non nulles et l’absence de passage pendant 45 min, indépendamment du workflow.
+5. Vérifier une vraie demande approuvée et la version en ligne. Le signal est tenté trois fois au maximum, avec des intervalles minimum de 15 puis 30 minutes. Le dernier run accepté est enregistré si son identifiant est reçu. La commande ne renvoie pas les états building ou failed. Après 50 minutes en construction, vérifier le run et le marqueur HTTPS avant toute reprise. Un appel manuel au workflow peut reprendre une construction interrompue.
+6. En cas de retour arrière, suspendre les demandes et le cron, vérifier les opérations en cours et le marqueur HTTPS, restaurer ensemble les versions compatibles du workflow et du back-office, révoquer le jeton dédié et contrôler le calendrier. Préserver les copies privées.
+
+Références consultées le 22 décembre 2026 : [inactivité GitHub](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows), [API de déclenchement](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event), [intervalle minimal Bluehost mutualisé](https://www.bluehost.com/help/article/cron-job-basics).
+
+## Ancienne activation initiale — historique uniquement, procédure remplacée
 
 Ne pas utiliser les données jetables des tests. Ne pas envoyer une base locale, un `.env`, un compte ou un mot de passe.
 
@@ -38,7 +51,7 @@ Le récepteur SSH installé est volontairement protégé contre les mises à jou
 - Le déploiement public existant conserve ses contrôles de fichiers et sauvegardes. L’état « publié » exige ensuite le marqueur de version sur l’accueil HTTPS.
 - Limites : 300 fiches, 256 Kio par photo optimisée, 80 Mio par copie, 512 Mio d’archives privées. Si le quota est atteint, arrêter et organiser l’archivage avec le responsable ; aucune suppression automatique.
 
-Ne pas désactiver la variable GitHub après activation sans préparer une livraison contenant les contenus déjà publiés : une construction sans cette liaison reprendrait uniquement le référentiel du code. Pour suspendre le traitement automatique tout en conservant la copie publiée, désactiver les exécutions programmées du workflow plutôt que retirer son entrée de publication.
+Pour suspendre les livraisons, contrôler les traitements en cours, suspendre les demandes et le rattrapage et utiliser BLUEHOST_DEPLOY_ENABLED. Conserver la liaison aux copies publiées.
 
 L’aperçu GitHub Pages reste un aperçu du code. Il ne reçoit pas les publications du back-office. La liaison vise `globalecoaction.org`.
 

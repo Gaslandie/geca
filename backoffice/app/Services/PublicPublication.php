@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -199,6 +200,88 @@ class PublicPublication
         }));
     }
 
+    public function signalGithub(?string $expected = null): string
+    {
+        if (! $this->enabled()) {
+            throw new \RuntimeException('Publication désactivée');
+        }
+        $ticket = $this->locked(function () use ($expected) {
+            $state = $this->state();
+            $item = $state['current'];
+            if (! $item || ($expected !== null && $item['id'] !== $expected)) {
+                return 'idle';
+            }
+            if ($item['status'] === 'building') {
+                return now()->timestamp - strtotime($item['started_at'] ?? $item['created_at']) > 3000 ? 'inspect' : 'running';
+            }
+            if ($item['status'] !== 'queued') {
+                return $item['status'] === 'failed' ? 'inspect' : 'idle';
+            }
+            if (! $this->authorized($item)) {
+                $state['current']['status'] = 'cancelled';
+                $this->write('state.json', $state);
+
+                return 'cancelled';
+            }
+            $attempt = $item['attempts'] ?? 0;
+            if (($item['retry_after'] ?? 0) > now()->timestamp) {
+                return isset($item['signal_error']) ? 'inspect' : 'waiting';
+            }
+            if ($attempt >= 3) {
+                return 'inspect';
+            }
+            $item['attempts'] = $attempt + 1;
+            $item['retry_after'] = now()->timestamp + [900, 1800, 3600][$attempt];
+            unset($item['signal_error']);
+            $state['current'] = $item;
+            $this->write('state.json', $state);
+
+            return $item;
+        });
+        if (is_string($ticket)) {
+            return $ticket;
+        }
+
+        $run = null;
+        $problem = 'connection';
+        try {
+            $disk = Storage::disk('local');
+            $token = trim((string) $disk->get('github-dispatch.token'));
+            if ($token === '') {
+                throw new \RuntimeException('Jeton absent');
+            }
+            $response = Http::withToken($token)->acceptJson()
+                ->withHeaders(['X-GitHub-Api-Version' => '2026-03-10', 'User-Agent' => 'GECA'])
+                ->withoutRedirecting()->connectTimeout(2)->timeout(5)
+                ->post('https://api.github.com/repos/Gaslandie/geca/actions/workflows/bluehost.yml/dispatches', [
+                    'ref' => 'main', 'inputs' => ['mode' => 'content'],
+                ]);
+            $run = $response->json('workflow_run_id');
+            $problem = $response->ok() && is_int($run) && $run > 0 ? null : 'http-'.$response->status();
+        } catch (\Throwable) {
+            // Ne jamais transmettre le jeton ou le corps de la réponse aux journaux.
+        }
+        $this->locked(function () use ($ticket, $run, $problem) {
+            $state = $this->state();
+            $item = $state['current'];
+            if (($item['id'] ?? null) !== $ticket['id'] || $item['hash'] !== $ticket['hash']
+                || $item['attempts'] !== $ticket['attempts']) {
+                return;
+            }
+            if ($problem === null) {
+                $state['current']['run_id'] = $run;
+            } else {
+                $state['current']['signal_error'] = $problem;
+            }
+            $this->write('state.json', $state);
+        });
+        if ($problem !== null) {
+            throw new \RuntimeException('Signal non confirmé');
+        }
+
+        return 'sent';
+    }
+
     private function authorized(array $record): bool
     {
         $user = User::find($record['actor']);
@@ -271,6 +354,7 @@ class PublicPublication
                         $this->write('state.json', $state);
                         throw new \RuntimeException('Autorisation de publication révoquée.');
                     }
+                    $state['current']['started_at'] ??= now()->toIso8601String();
                     $state['current']['status'] = 'building';
                     $this->write('state.json', $state);
                     $record = $state['current'];
