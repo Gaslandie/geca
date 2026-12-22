@@ -1,0 +1,174 @@
+name: GECA — Vitrine Next.js et publication simulée
+
+on:
+  push:
+    branches: [fix/geca-publication-a-la-demande]
+
+permissions:
+  contents: read
+
+env:
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  next:
+    name: Next.js et parcours locaux
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run build
+      - run: npm run typecheck
+      - name: Playwright sur le serveur local de test
+        run: |
+          /usr/bin/google-chrome --version
+          npm run test:e2e
+
+  export:
+    name: Export FR et EN avec actualité vidéo de test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: shivammathur/setup-php@44454db4f0199b8b9685a5d763dc37cbf79108e1
+        with:
+          php-version: '8.4'
+          extensions: mbstring, curl, dom, xml, fileinfo, pdo_sqlite, gd
+          tools: composer:v2
+          coverage: none
+      - name: Installer les dépendances verrouillées
+        run: |
+          npm ci --no-audit --no-fund
+          composer install --working-dir=backoffice --no-plugins --no-scripts --no-interaction --prefer-dist --no-progress
+          mkdir -p backoffice/.local-tools
+          php -r 'if (!symlink(PHP_BINARY, "backoffice/.local-tools/php")) exit(1);'
+      - name: Vérifier les données et médias entre PHP et Node
+        run: node --test scripts/publication-input.test.mjs
+      - name: Générer un instantané fictif sur le runner
+        run: |
+          mkdir -p release
+          php <<'PHP'
+          <?php
+          require 'backoffice/vendor/autoload.php';
+          $video = (new App\Services\PrepareVideo)->inspect(file_get_contents('public/videos/geca-projets-20261015-1.mp4'));
+          $hash = hash('sha256', $video['bytes']);
+          $id = '11111111-1111-4111-8111-111111111111';
+          $entry = [
+              'kind' => 'news', 'key' => 'admin-'.$id, 'new' => true, 'deleted' => false,
+              'texts' => [
+                  'fr' => ['title' => 'Test CI FR', 'description' => 'Démonstration locale uniquement.'],
+                  'en' => ['title' => 'Test CI EN', 'description' => 'Local demonstration only.'],
+              ],
+              'video' => ['sha256' => $hash, 'width' => $video['width'], 'height' => $video['height']],
+          ];
+          $snapshot = ['version' => 1, 'entries' => [$entry], 'media' => [$hash => base64_encode($video['bytes'])]];
+          $packet = ['id' => $id, 'pending' => true, 'snapshot' => $snapshot,
+              'hash' => hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE))];
+          if (!file_put_contents('release/ci-input.json', json_encode($packet, JSON_THROW_ON_ERROR))) exit(1);
+          PHP
+      - name: Construire la vitrine sur le runner
+        env:
+          GECA_PUBLICATION_INPUT: release/ci-input.json
+        run: npm run build:public
+      - name: Contrôler la version visible et les traductions de test
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path(json.loads(Path('release/latest.json').read_text())['files'])
+          uid = json.loads(Path('release/ci-input.json').read_text())['id']
+          for lang in ['fr', 'en']:
+              home = (root / lang / 'index.html').read_text()
+              assert f'<meta name="geca-publication" content="{uid}"' in home
+              article = (root / lang / 'actualites' / ('admin-' + uid) / 'index.html').read_text()
+              assert 'Test CI ' + lang.upper() in article
+          PY
+      - name: Vérifier le site statique sur le serveur de test
+        env:
+          GECA_TEST_PUBLICATION_VIDEO: 'true'
+        run: npm run test:public
+      - name: Vérifier l’archive locale sans transfert
+        run: npm run package:public
+
+  preparation:
+    name: Contrôles de livraison hors ligne
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Simuler la réception, les sauvegardes et la restauration
+        run: |
+          python3 deploy/test-auto-public.py
+          python3 tests-deploy/backup.spec.py
+          python3 tests-deploy/update.spec.py
+      - name: Tester la décision de publication sans SSH
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from unittest.mock import patch
+          import os, runpy, tempfile
+          main = runpy.run_path('deploy/publication-transport.py')['main']
+          for event, pending, expected in [
+              ('workflow_dispatch', False, 'false'), ('workflow_dispatch', True, 'true'),
+              ('push', False, 'true'), ('push', True, 'true')
+          ]:
+              with tempfile.TemporaryDirectory() as directory:
+                  out = Path(directory) / 'result'
+                  record = dict(snapshot={}, id='11111111-1111-4111-8111-111111111111', pending=pending)
+                  old = Path.cwd()
+                  try:
+                      os.chdir(directory)
+                      with patch.dict(os.environ, GITHUB_EVENT_NAME=event, GITHUB_OUTPUT=str(out)), \
+                           patch.dict(main.__globals__, remote=lambda action: record), \
+                           patch('subprocess.run', side_effect=AssertionError('réseau interdit')):
+                          main('fetch')
+                      assert out.read_text().strip() == 'build=' + expected
+                      print(event, pending, expected)
+                  finally:
+                      os.chdir(old)
+          PY
+      - name: Lire la base de comparaison sans aucune donnée serveur
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          path: base-ci
+          sparse-checkout: backoffice
+          persist-credentials: false
+      - name: Simuler le paquet Laravel depuis la version de main
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, runpy, tempfile, zipfile
+          from pathlib import Path
+          base = Path('base-ci/backoffice')
+          build = runpy.run_path('deploy/package-backoffice-auto.py')['build']
+          paths = [p for folder in ('app','bootstrap','config','database/migrations','resources/views')
+                   for p in (base / folder).rglob('*.php')]
+          paths += [base / name for name in ('composer.json','composer.lock','routes/web.php','routes/console.php')]
+          with tempfile.TemporaryDirectory() as folder:
+              out = Path(folder) / 'test.zip'
+              manifest = Path(folder) / 'manifest.json'
+              manifest.write_text(json.dumps({p.relative_to(base).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}))
+              changes = build(manifest, Path('backoffice').resolve(), out)
+              expected = {'app/Http/Controllers/PublicationController.php','app/Services/PublicPublication.php','app/Console/Commands/RecoverPublication.php'}
+              assert set(changes) == expected, changes
+              with zipfile.ZipFile(out) as archive:
+                  assert archive.testzip() is None
+                  assert set(archive.namelist()) == expected | {'release.json'}
+              print('Paquet simulé contrôlé', changes)
+          PY
