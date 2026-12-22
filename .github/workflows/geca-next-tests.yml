@@ -112,6 +112,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          # Les scénarios de mise à niveau relisent trois versions historiques.
+          fetch-depth: 0
       - name: Simuler la réception, les sauvegardes et la restauration
         run: |
           python3 deploy/test-auto-public.py
@@ -143,14 +145,12 @@ jobs:
                   finally:
                       os.chdir(old)
           PY
-      - name: Lire la base de comparaison sans aucune donnée serveur
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: main
-          path: base-ci
-          sparse-checkout: backoffice
-          persist-credentials: false
-      - name: Simuler le paquet Laravel depuis la version de main
+      - name: Extraire la base commune avec main hors ligne
+        run: |
+          mkdir base-ci
+          base=$(git merge-base HEAD origin/main)
+          git archive "$base" backoffice | tar -x -C base-ci
+      - name: Simuler le paquet Laravel depuis la base commune avec main
         run: |
           python3 - <<'PY'
           import hashlib, json, runpy, tempfile, zipfile
