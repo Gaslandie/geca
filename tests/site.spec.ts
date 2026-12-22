@@ -43,7 +43,10 @@ test("routes connues FR / EN, langues et titres", async ({ request }) => {
         expect(html).toContain("article-title");
       } else if (path === "contact") {
         expect(html).toContain(contactContent[locale].title);
-        expect(html).toContain(contactContent[locale].form.demo);
+        expect(html).toContain(contactContent[locale].form.title);
+        expect(html).toContain('id="contact-message"');
+        expect(html).toContain('id="contact-reason"');
+        expect(html).not.toContain(contactContent[locale].form.demo);
       } else if (path === "a-propos") {
         expect(html).toContain(aboutContent[locale].title);
         expect(html).toContain("RENASCEDD");
@@ -239,7 +242,7 @@ for (const width of [320, 375, 480, 670, 767, 768, 970, 1024, 1440]) {
     await expect(search.locator("svg")).toHaveCount(1);
     await expect(page.locator(".menu-toggle svg")).toHaveCount(1);
     await expect(page.locator(".hero-actions .hero-action-arrow")).toHaveCount(0);
-    await expect(page.locator(".domain svg, .project-card svg, .stat svg, .news-card svg")).toHaveCount(0);
+    await expect(page.locator(".domain svg, .project-card svg, .home-impact .support-stats svg, .news-card svg")).toHaveCount(0);
     await expect(search).toHaveAttribute("aria-haspopup", "dialog");
     await expect(page.locator("#main-navigation a[href='/fr/recherche']")).toHaveCount(0);
     const searchBox = (await search.boundingBox())!;
@@ -285,7 +288,7 @@ for (const width of [320, 375, 480, 670, 767, 768, 970, 1024, 1440]) {
     expect(typography.fontsLoaded).toBe(true);
     const sectionHeaders = await page.locator(".section-heading").evaluateAll((headers) =>
       headers.map((header) => {
-        const section = (header.closest(".impact-copy") ?? header.closest("section"))!.getBoundingClientRect();
+        const section = (header.closest(".support-results-panel") ?? header.closest("section"))!.getBoundingClientRect();
         return [...header.querySelectorAll("h2, .eyebrow, .section-description")].every((element) => {
           const box = element.getBoundingClientRect();
           const style = getComputedStyle(element);
@@ -297,7 +300,7 @@ for (const width of [320, 375, 480, 670, 767, 768, 970, 1024, 1440]) {
         });
       }),
     );
-    // Impact est centré dans sa colonne de récit ; les autres en-têtes sur la section.
+    // Impact est centré dans le panneau de résultats ; les autres en-têtes sur la section.
     // Les sept rubriques partagent l’en-tête ; la newsletter est intégrée au footer.
     expect(sectionHeaders).toHaveLength(7);
     await expect(page.locator(".team-member")).toHaveCount(12);
@@ -414,7 +417,7 @@ for (const width of [320, 375, 480, 670, 767, 768, 970, 1024, 1440]) {
       await page.locator(".news").screenshot({
         path: `test-results/news-${width}.png`,
       });
-      await page.locator(".impact").screenshot({
+      await page.locator(".home-impact").screenshot({
         path: `test-results/impact-${width}.png`,
       });
       await page.locator(".domains").screenshot({

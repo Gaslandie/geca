@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { getHomeContent } from "../src/content/site";
+import { getHomeContent, teamMembers } from "../src/content/site";
 
 for (const width of [320, 375, 768, 1440]) {
   test(`accueil EN : contenu, liens, clavier et texte agrandi ${width}`, async ({ page }) => {
@@ -12,13 +12,18 @@ for (const width of [320, 375, 768, 1440]) {
     await expect(page).toHaveTitle("Global EcoAction — Acting together in Guinea");
     await expect(page.locator('#hero-title')).toHaveText(`${text.hero.title} ${text.hero.titleSecondLine}`);
     await expect(page.locator('.domain')).toHaveCount(8);
-    await expect(page.locator('.stat-label')).toHaveText(text.impact.stats.map(stat => stat.label));
-    await expect(page.locator('.impact-achievements li')).toHaveText(text.impact.achievements);
-    await expect(page.locator('.team-member')).toHaveCount(8);
+    await expect(page.locator('.home-impact .support-stats dt')).toHaveText(text.impact.stats.map(stat => stat.label));
+    await expect(page.locator('.home-impact-details li')).toHaveText(text.impact.achievements);
+    await expect(page.locator('.team-member')).toHaveCount(12);
+    await expect(page.locator('.team-member h3')).toHaveText(teamMembers.map(member => member.name));
+    await expect(page.locator('.team-member .card-subtitle')).toHaveText(teamMembers.map(member => member.role.en));
     await expect(page.locator('.hero-slide')).toHaveCount(1);
     await expect(page.locator('.hero-brand-gold').filter({ hasText: /^Eco$/ })).toHaveCSS('color', 'rgb(235, 173, 14)');
-    for (const link of await page.locator('#main-content a').all()) {
-      expect(await link.getAttribute('href')).toMatch(/^\/en\//);
+    const links = page.locator('#main-content a');
+    await expect(links.filter({ hasText: text.about.video.open })).toHaveAttribute('href', text.about.video.src);
+    for (const link of await links.all()) {
+      const href = await link.getAttribute('href');
+      if (href !== text.about.video.src) expect(href).toMatch(/^\/en\//);
     }
     await page.screenshot({ path: `/tmp/geca-en-${width}.png` });
     await page.getByRole('button', { name: 'Completed', exact: true }).click();

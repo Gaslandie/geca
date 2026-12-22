@@ -39,9 +39,19 @@ for (const width of [375, 1440]) {
       );
       expect(headings.length, path).toBeGreaterThan(0);
       for (const heading of headings) expect(heading.align, `${path}: ${heading.text}`).toBe(heading.hero ? "left" : "center");
+      // Chaque logo est entre les flèches du carrousel. Son retrait latéral est spécifique.
+      const logos = page.locator("main .partner-carousel .partner-list li");
+      if (path === "/fr") await expect(logos).toHaveCount(12);
+      for (const logo of await logos.all()) {
+        const inset = width < 700 ? "4px" : "16px";
+        await expect(logo).toHaveCSS("padding-left", inset);
+        await expect(logo).toHaveCSS("padding-right", inset);
+      }
       const paddings = await page.locator("main .card-content").evaluateAll((elements) => elements.map((element) => {
         const style = getComputedStyle(element);
-        return [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft];
+        return element.matches(".partner-carousel .partner-list li")
+          ? [style.paddingTop, style.paddingBottom]
+          : [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft];
       }));
       const allPaddingValues = new Set(paddings.flat());
       if (paddings.length) {
@@ -61,13 +71,23 @@ for (const width of [375, 1440]) {
         await card.hover();
         expect(await dimensions(), `${path}: survol`).toEqual(before);
       }
-      const spacing = await page.locator("main > section").evaluateAll((sections) => sections.slice(1).map((section, index) => {
-        const previous = sections[index].getBoundingClientRect();
-        return { actual: section.getBoundingClientRect().top - previous.bottom, margin: parseFloat(getComputedStyle(section).marginTop) };
+      // Le bandeau des partenaires et les introductions occupent leur propre place.
+      const spacing = await page.locator("main > section").evaluateAll((sections) => sections.slice(1).map((section) => {
+        const previous = section.previousElementSibling!;
+        return {
+          adjacent: previous.matches("section"),
+          actual: section.getBoundingClientRect().top - previous.getBoundingClientRect().bottom,
+          margin: parseFloat(getComputedStyle(section).marginTop),
+        };
       }));
-      if (spacing.length) {
-        expect(new Set(spacing.map((gap) => gap.margin)).size, path).toBe(1);
-        for (const gap of spacing) expect(gap.actual, path).toBeCloseTo(gap.margin, 0);
+      const adjacent = spacing.filter(gap => gap.adjacent);
+      if (adjacent.length) {
+        expect(new Set(adjacent.map(gap => gap.margin)).size, path).toBe(1);
+        expect(adjacent[0].margin, path).toBeGreaterThan(0);
+      }
+      for (const gap of spacing) {
+        if (!gap.adjacent) expect(gap.margin, path).toBe(0);
+        expect(gap.actual, path).toBeCloseTo(gap.margin, 0);
       }
       await page.addStyleTag({ content: "html { font-size: 200%; }" });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path).toBe(true);

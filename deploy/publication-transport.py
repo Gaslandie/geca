@@ -33,11 +33,13 @@ def main(action):
     if action == 'fetch':
         record = remote('fetch')
         assert isinstance(record, dict) and 'snapshot' in record and 'id' in record and type(record['pending']) is bool
+        if record['pending'] and not record['id']:
+            raise ValueError('Missing publication id')
         target.parent.mkdir(exist_ok=True)
         target.write_text(json.dumps(record,ensure_ascii=False));target.chmod(0o600)
         if os.environ.get('GITHUB_OUTPUT'):
             with open(os.environ['GITHUB_OUTPUT'],'a') as output:
-                output.write('build='+str(record['pending'] or os.environ.get('GITHUB_EVENT_NAME')!='schedule').lower()+'\n')
+                output.write('build='+str(record['pending'] or os.environ.get('GITHUB_EVENT_NAME') == 'push').lower()+'\n')
         print('Copie de publication reçue ; aucun contenu privé affiché.')
         return
     if action == 'reference':

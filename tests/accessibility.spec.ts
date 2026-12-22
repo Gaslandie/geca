@@ -75,15 +75,24 @@ for (const locale of ["fr", "en"]) {
     await expect.poll(async () => { await page.clock.runFor(5100); return page.locator(".hero-backdrop").getAttribute("data-slide"); }).not.toBe(slide);
 
     const ticker = page.locator(".partner-ticker");
-    await ticker.getByRole("button").focus();
+    const tickerButton = ticker.getByRole("button");
+    await tickerButton.focus();
     await page.keyboard.press("Enter");
+    await expect(tickerButton).toHaveText(locale === "fr" ? "Reprendre" : "Resume");
     await page.keyboard.press("Tab");
     await page.mouse.move(0, 0);
+    // Tab peut déplacer la page jusqu’à la vidéo. Un bandeau hors écran s’arrête aussi.
+    await ticker.scrollIntoViewIfNeeded();
+    await expect(ticker).toBeInViewport();
     await expect(ticker).toHaveAttribute("data-paused", "true");
     await expect(ticker.locator(".partner-ticker-track")).toHaveCSS("animation-play-state", "paused");
-    await ticker.getByRole("button").focus();
+    await tickerButton.focus();
     await page.keyboard.press("Space");
+    await expect(tickerButton).toHaveText("Pause");
     await page.keyboard.press("Tab");
+    await ticker.scrollIntoViewIfNeeded();
+    await expect(ticker).toBeInViewport();
+    await expect(ticker).toHaveAttribute("data-paused", "false");
     await expect(ticker.locator(".partner-ticker-track")).toHaveCSS("animation-play-state", "running");
 
     const carousel = page.locator(".partner-carousel");

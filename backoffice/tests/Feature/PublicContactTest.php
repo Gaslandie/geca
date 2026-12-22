@@ -77,6 +77,25 @@ class PublicContactTest extends TestCase
         $this->assertCount(0, $this->transport->messages());
     }
 
+    public function test_contact_limits_are_enforced_even_without_browser_validation(): void
+    {
+        $data = $this->payload();
+        foreach ([
+            'name' => str_repeat('a', 101),
+            'organization' => str_repeat('b', 161),
+            'message' => str_repeat('c', 3001),
+            'reason' => 'unknown',
+        ] as $field => $invalid) {
+            $this->postJson('/contact-public', array_merge($data, [$field => $invalid]))
+                ->assertUnprocessable()->assertJsonValidationErrors($field);
+            $this->travel(61)->minutes();
+            $data = $this->payload();
+        }
+        $this->postJson('/contact-public', array_merge($data, ['message' => str_repeat(' ', 12)]))
+            ->assertUnprocessable()->assertJsonValidationErrors('message');
+        $this->assertCount(0, $this->transport->messages());
+    }
+
     public function test_token_expiration_origin_binding_and_too_fast_submission_are_refused(): void
     {
         $data = $this->payload();
