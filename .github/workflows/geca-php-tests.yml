@@ -1,0 +1,52 @@
+name: Tests PHP et Laravel GECA
+on:
+  push:
+    branches: [fix/geca-publication-a-la-demande]
+
+permissions:
+  contents: read
+
+jobs:
+  php:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backoffice
+    env:
+      APP_ENV: testing
+      APP_URL: http://127.0.0.1:8000
+      DB_CONNECTION: sqlite
+      DB_DATABASE: ':memory:'
+      MAIL_MAILER: array
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      QUEUE_CONNECTION: sync
+      GECA_NEWSLETTER_MODE: preview
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@44454db4f0199b8b9685a5d763dc37cbf79108e1
+        with:
+          php-version: '8.4'
+          extensions: mbstring, curl, dom, xml, fileinfo, pdo_sqlite, gd
+          tools: composer:v2
+          coverage: none
+      - name: Préparer Laravel sur le runner
+        id: prepare
+        run: |
+          cp .env.example .env
+          touch database/local.sqlite
+          composer install --no-interaction --prefer-dist --no-progress
+          php artisan key:generate
+          php artisan list --raw | grep '^geca:recover-publication '
+      - name: Suite Laravel complète
+        run: php artisan test --no-ansi
+      - name: Style PHP
+        if: always() && steps.prepare.outcome == 'success'
+        run: php vendor/bin/pint --test
+      - name: Vérifier les refus de livraison en simulation
+        if: always() && steps.prepare.outcome == 'success'
+        working-directory: .
+        run: python3 deploy/test-auto-backoffice.py
