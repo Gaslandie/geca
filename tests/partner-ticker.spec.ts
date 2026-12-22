@@ -40,3 +40,21 @@ test("bandeau sans JavaScript : liste entière et une seule lecture des noms", a
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await context.close();
 });
+
+test("tactile : mise en pause et reprise effective du bandeau sans autre appui", async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true, reducedMotion: "no-preference" });
+  await page.goto("http://127.0.0.1:3000/fr");
+  const ticker = page.locator(".partner-ticker");
+  const button = ticker.getByRole("button");
+  const track = ticker.locator(".partner-ticker-track");
+  await button.tap();
+  await expect(button).toHaveAccessibleName("Reprendre — les noms des partenaires");
+  await expect(track).toHaveCSS("animation-play-state", "paused");
+  await button.tap();
+  await expect(button).toHaveAccessibleName("Pause — les noms des partenaires");
+  await expect(track).toHaveCSS("animation-play-state", "running");
+  const position = () => track.evaluate(el => el.getBoundingClientRect().left);
+  const start = await position();
+  await expect.poll(position).toBeLessThan(start - 1);
+  await page.close();
+});

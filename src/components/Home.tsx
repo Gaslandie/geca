@@ -47,7 +47,7 @@ export function Home({ locale }: { locale: Locale }) {
         <HeroSlideshow locale={locale} photos={content.hero.slides} />
       </section>
 
-      <PartnerTicker names={content.partners.items.map((partner) => partner.name)} label={content.partners.label} />
+      <PartnerTicker locale={locale} names={content.partners.items.map((partner) => partner.name)} label={content.partners.label} />
 
       <section className="about section" aria-labelledby="about-title">
         <Container>

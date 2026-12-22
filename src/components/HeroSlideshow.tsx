@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { type Locale, type LocalPhoto } from "@/content/site";
+import { motionControlText, type Locale, type LocalPhoto } from "@/content/site";
 import { assetPath } from "@/lib/assets";
 
 function connection() {
@@ -23,14 +23,16 @@ function subscribe(callback: () => void) {
 }
 const staticOnServer = () => false;
 
-export function HeroSlideshow({ photos }: { photos: readonly LocalPhoto[]; locale: Locale }) {
+export function HeroSlideshow({ photos, locale }: { photos: readonly LocalPhoto[]; locale: Locale }) {
+  const [paused, setPaused] = useState(false);
+  const text = motionControlText[locale];
   const enabled = useSyncExternalStore(subscribe, canRotate, staticOnServer);
   const [slides, setSlides] = useState(() => ({ active: 0, requested: new Set([0]) }));
   const loaded = useRef(new Set<number>());
   const shown = enabled ? slides.active : 0;
 
   useEffect(() => {
-    if (!enabled || photos.length < 2) return;
+    if (!enabled || paused || photos.length < 2) return;
     let timer: ReturnType<typeof setInterval> | undefined;
     const schedule = () => {
       clearInterval(timer);
@@ -51,7 +53,7 @@ export function HeroSlideshow({ photos }: { photos: readonly LocalPhoto[]; local
       clearInterval(timer);
       document.removeEventListener("visibilitychange", schedule);
     };
-  }, [enabled, photos.length]);
+  }, [enabled, paused, photos.length]);
 
   return (
     <>
@@ -74,6 +76,13 @@ export function HeroSlideshow({ photos }: { photos: readonly LocalPhoto[]; local
         </div>
       ))}
     </div>
+    {enabled && photos.length > 1 && (
+      <button type="button" data-reveal="off" className="button button-secondary button-inverse motion-toggle hero-motion-toggle"
+        aria-label={`${paused ? text.resume : text.pause} — ${text.photos}`}
+        onClick={() => setPaused(value => !value)}>
+        {paused ? text.resume : text.pause}
+      </button>
+    )}
     </>
   );
 }
